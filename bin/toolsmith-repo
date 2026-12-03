@@ -50,6 +50,19 @@ Subcommands:
                            catalogs, the project's PROJECT file, and any other
                            uncommitted files in either scope's bin/ in one
                            commit.
+  toolsmith-repo sync [--timeout <seconds>]
+                           When TOOLSMITH_REMOTE is set: clone the tools repo
+                           from it if missing, otherwise fetch and rebase onto
+                           it (catalog-only conflicts are resolved by
+                           rewriting the catalogs; any other conflict aborts),
+                           push local commits, and rewrite every catalog for
+                           this machine. Each network step is limited to
+                           --timeout seconds (default 10). Does nothing
+                           without TOOLSMITH_REMOTE.
+
+TOOLSMITH_REMOTE=<git url>, when set, is the remote the tools repo is shared
+through: sync pulls from it, and install and move push to it after their
+commit. A failed push never fails the install or move; it adds a note= line.
 
 <name> is lowercase letters, digits, '.', '_' and '-', starting with a
 letter or digit. --project <dir> works on the project scope for the git repo
@@ -96,6 +109,7 @@ Errors go to stderr. Exit codes:
   8 --project dir is not inside a git repo (repo= and global_catalog= are
     still printed first, so callers can fall back to the global scope),
   9 the move destination already exists.
+  10 sync failed (the note= line says why; the repo is left as it was).
 EOF
 }
 
@@ -408,6 +422,7 @@ EOF
 # write to the tools repo (files, index, commits) happens while holding it.
 # LOCK_TRIES is how many times to try before giving up, 0.1s apart.
 LOCK_TRIES=100
+SYNC_TIMEOUT=10
 LOCK_DIR=''
 # Scratch files install and move keep in the lock dir: install's temp copy
 # of the tool, and the snapshots a failed write rolls back from (the index,
@@ -784,6 +799,7 @@ install_locked() {
     adopt_uncommitted "$SCOPE_DIR" "${scope_rel}bin/$name"
 
     commit_paths install "install again with the same --base" "$message" "${paths[@]}"
+    push_tools
     printf '%s' "$NOTES"
     printf 'catalog=%s\n' "$(catalog_line "$tool" "$purpose")"
     printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
@@ -874,6 +890,7 @@ move_locked() {
     adopt_uncommitted "$to_dir" "$dst_rel"
 
     commit_paths move "move again" "$message" "${paths[@]}"
+    push_tools
     printf '%s' "$NOTES"
     printf 'catalog=%s\n' "$(catalog_line "$dst" "$(header_purpose "$dst")")"
     printf 'commit=%s\n' "$(git -C "$REPO" rev-parse HEAD)"
@@ -890,6 +907,156 @@ cmd_locate() {
     print_project_paths "$PROJECT_ARG"
 }
 
+# run_git_bounded <seconds> <git args...>: run git, killing it after
+# <seconds>. Returns git's status, or 124 on timeout. Polls instead of using
+# timeout(1), which macOS lacks.
+run_git_bounded() {
+    local limit=$1 pid ticks=0 status
+    shift
+    GIT_TERMINAL_PROMPT=0 git "$@" &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        if [ "$ticks" -ge $((limit * 10)) ]; then
+            kill "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            return 124
+        fi
+        sleep 0.1
+        ticks=$((ticks + 1))
+    done
+    wait "$pid"
+    status=$?
+    return "$status"
+}
+
+# sync_fail <message>: report a failed sync and exit 10. The repo is left
+# as it was before the sync started.
+sync_fail() {
+    printf 'note=sync failed: %s\n' "$1"
+    exit 10
+}
+
+# write_all_catalogs: rewrite the global catalog and every project's.
+# Catalog lines hold absolute paths, so catalogs are rewritten for this
+# machine after every pull rather than trusted from the remote.
+write_all_catalogs() {
+    local scope
+    write_catalog "$REPO"
+    for scope in "$REPO"/projects/*; do
+        [ -d "$scope/bin" ] && write_catalog "$scope"
+    done
+}
+
+# tracked_catalogs: print the repo-relative path of every tracked CATALOG.md.
+tracked_catalogs() {
+    git -C "$REPO" ls-files -- CATALOG.md 'projects/*/CATALOG.md'
+}
+
+# pull_rebase <seconds>: fetch origin and rebase the current branch onto it.
+# Conflicts confined to catalogs are resolved by rewriting the catalogs;
+# any other conflict aborts the rebase and fails the sync.
+pull_rebase() {
+    local limit=$1 branch status file conflicts others
+    branch=$(git -C "$REPO" symbolic-ref -q --short HEAD) ||
+        sync_fail "$REPO is not on a branch"
+    tracked_catalogs | while IFS= read -r file; do
+        git -C "$REPO" checkout -q -- "$file"
+    done
+    run_git_bounded "$limit" -C "$REPO" fetch -q origin
+    status=$?
+    [ "$status" -ne 124 ] || sync_fail "timed out after ${limit}s fetching $TOOLSMITH_REMOTE"
+    [ "$status" -eq 0 ] || sync_fail "could not fetch $TOOLSMITH_REMOTE"
+    git -C "$REPO" rev-parse -q --verify "origin/$branch" >/dev/null || return 0
+    git -C "$REPO" -c core.editor=true rebase -q --autostash "origin/$branch" >/dev/null 2>&1 && return 0
+    while [ -d "$REPO/.git/rebase-merge" ] || [ -d "$REPO/.git/rebase-apply" ]; do
+        conflicts=$(git -C "$REPO" diff --name-only --diff-filter=U)
+        others=$(printf '%s\n' "$conflicts" | grep -v -e '^CATALOG\.md$' -e '^projects/[^/]*/CATALOG\.md$' | grep -v '^$')
+        if [ -n "$others" ] || [ -z "$conflicts" ]; then
+            git -C "$REPO" rebase --abort >/dev/null 2>&1
+            sync_fail "conflict with $TOOLSMITH_REMOTE in $(printf '%s' "$others" | tr '\n' ' ')(rebase aborted; resolve it with git in $REPO)"
+        fi
+        write_all_catalogs
+        git -C "$REPO" add -- $conflicts
+        git -C "$REPO" -c core.editor=true rebase --continue >/dev/null 2>&1 && break
+    done
+    return 0
+}
+
+# push_tools: push the current branch to origin, rebasing and retrying once
+# if the push is rejected. Never fails the caller; reports through NOTES.
+push_tools() {
+    [ -n "${TOOLSMITH_REMOTE:-}" ] || return 0
+    run_git_bounded "$SYNC_TIMEOUT" -C "$REPO" push -q origin HEAD >/dev/null 2>&1 && return 0
+    if (pull_rebase "$SYNC_TIMEOUT" >/dev/null) &&
+        run_git_bounded "$SYNC_TIMEOUT" -C "$REPO" push -q origin HEAD >/dev/null 2>&1; then
+        write_all_catalogs
+        return 0
+    fi
+    NOTES="${NOTES}note=push failed: the commit stays in $REPO and will be pushed after the next sync
+"
+}
+
+# sync_locked <seconds>: the body of sync for an existing repo, run holding
+# the lock.
+sync_locked() {
+    local origin
+    refuse_mid_rebase sync
+    origin=$(git -C "$REPO" remote get-url origin 2>/dev/null)
+    if [ -z "$origin" ]; then
+        git -C "$REPO" remote add origin "$TOOLSMITH_REMOTE" ||
+            sync_fail "could not add origin $TOOLSMITH_REMOTE in $REPO"
+    elif [ "$origin" != "$TOOLSMITH_REMOTE" ]; then
+        sync_fail "origin in $REPO is $origin, not TOOLSMITH_REMOTE ($TOOLSMITH_REMOTE); left it alone"
+    fi
+    pull_rebase "$1"
+    write_all_catalogs
+    run_git_bounded "$1" -C "$REPO" push -q origin HEAD >/dev/null 2>&1 ||
+        printf 'note=local commits not pushed yet; they will go with the next install\n'
+    printf 'note=synced with %s\n' "$TOOLSMITH_REMOTE"
+}
+
+cmd_sync() {
+    local limit=$SYNC_TIMEOUT target status
+    while [ "$#" -gt 0 ]; do
+        case $1 in
+            --timeout)
+                case ${2-} in
+                    ''|*[!0-9]*|0) usage_error "--timeout needs a positive whole number of seconds" ;;
+                esac
+                limit=$2
+                shift 2
+                ;;
+            *) usage_error "unknown sync argument: $1" ;;
+        esac
+    done
+    if [ -z "${TOOLSMITH_REMOTE:-}" ]; then
+        printf 'note=sync off: TOOLSMITH_REMOTE is not set\n'
+        return 0
+    fi
+    require_git
+    target=$(tools_repo_target)
+    if [ ! -e "$target/.git" ]; then
+        mkdir -p "${target%/*}" || sync_fail "could not create ${target%/*}"
+        [ ! -e "$target" ] || rmdir -- "$target" 2>/dev/null ||
+            sync_fail "$target exists and is not an empty directory or a git repo"
+        run_git_bounded "$limit" clone -q "$TOOLSMITH_REMOTE" "$target" >/dev/null 2>&1
+        status=$?
+        if [ "$status" -ne 0 ]; then
+            rm -rf -- "$target"
+            [ "$status" -ne 124 ] || sync_fail "timed out after ${limit}s cloning $TOOLSMITH_REMOTE"
+            sync_fail "could not clone $TOOLSMITH_REMOTE"
+        fi
+        REPO=$(cd -P -- "$target" && pwd -P)
+        print_paths "$REPO"
+        write_all_catalogs
+        printf 'note=cloned %s into %s\n' "$TOOLSMITH_REMOTE" "$REPO"
+        return 0
+    fi
+    REPO=$(cd -P -- "$target" && pwd -P) || sync_fail "could not enter $target"
+    print_paths "$REPO"
+    with_lock sync_locked "$limit"
+}
+
 main() {
     [ "$#" -gt 0 ] || { usage >&2; exit 1; }
     local subcommand=$1
@@ -902,6 +1069,7 @@ main() {
         stage) cmd_stage "$@" ;;
         install) cmd_install "$@" ;;
         move) cmd_move "$@" ;;
+        sync) cmd_sync "$@" ;;
         *) usage_error "unknown subcommand: $subcommand" ;;
     esac
 }
