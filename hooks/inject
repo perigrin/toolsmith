@@ -53,6 +53,23 @@ json_field agent_type
 json_field cwd
 cwd=$FIELD
 
+# At session start, bring the tools repo up to date from TOOLSMITH_REMOTE
+# before locating its catalogs. Exit 10 (sync failed) still continues; its
+# note= lines go into the context. Subagents skip it: one sync per session.
+sync_notes=''
+if [ "$event" = SessionStart ] && [ -n "${TOOLSMITH_REMOTE:-}" ]; then
+    sync_out=$(PATH="${PATH:+$PATH:}/usr/bin:/bin" "$BASH" "$PLUGIN_ROOT/bin/toolsmith-repo" sync 2>/dev/null) || true
+    rest="$sync_out"$'\n'
+    while [ -n "$rest" ]; do
+        line=${rest%%$'\n'*}
+        rest=${rest#*$'\n'}
+        case $line in
+            note=*) sync_notes="${sync_notes}
+- Tools sync: ${line#note=}" ;;
+        esac
+    done
+fi
+
 # Ask for the project scope only with a real cwd: --project "" is a usage
 # error. Exit 8 means cwd is not in a git repo; the global paths still come
 # first on stdout.
@@ -107,7 +124,7 @@ $definition
 - Otherwise $call_toolsmith
 $never
 $no_agent
-$skill"
+$skill$sync_notes"
 else
     context="Toolsmith: don't write your own helper tools.
 $definition
@@ -115,7 +132,7 @@ $definition
 - Before writing a tool, $call_toolsmith
 $never
 $no_agent
-$skill"
+$skill$sync_notes"
 fi
 
 # escape_for_json <string>: set ESCAPED to the string's JSON form, as

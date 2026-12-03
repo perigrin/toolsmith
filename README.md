@@ -120,6 +120,29 @@ toolsmith initialises it on first use. It never replaces the symlink.
 `TOOLSMITH_TEST_REPO` overrides the location, but it is for tests only:
 the pressure scenarios use it to keep away from your real tools repo.
 
+### Sharing the tools repo across machines
+
+Set `TOOLSMITH_REMOTE` to a git URL to share one tools repo between
+machines, including cloud sessions whose hosts don't last:
+
+```
+export TOOLSMITH_REMOTE=git@github.com:you/toolsmith-tools.git
+```
+
+With it set, each session start runs `toolsmith-repo sync`, which clones
+the repo if it's missing, or fetches and rebases onto the remote, and every
+install or move pushes after its commit (rebasing and retrying once if the
+push is rejected). Each network step gives up after 10 seconds, and a
+failure never stops a session or an install: it shows up as a note in the
+session context or the toolsmith's reply.
+
+Catalogs list each tool's absolute path, so they are rewritten for each
+machine after every sync, and rebase conflicts that touch only catalogs are
+resolved that way. A conflict in a tool itself aborts the rebase and leaves
+the repo as it was. An existing repo whose `origin` is not
+`TOOLSMITH_REMOTE` is never repointed. Without `TOOLSMITH_REMOTE`, nothing
+here happens.
+
 ## Optional setup
 
 ### Put the tools on your PATH
