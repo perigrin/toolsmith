@@ -23,6 +23,12 @@ notes() {
     printf '%s\n' "$OUT" | grep '^note='
 }
 
+# marker_of <dir>: the marker toolsmith-repo leaves beside the toolsmith
+# directory to remember that a repo was initialised.
+marker_of() {
+    find "$1" -name '.toolsmith-repo-*.initialised' | head -n 1
+}
+
 # bin_without_git <dir>: a PATH directory holding bash and the utilities
 # toolsmith-repo uses, but no git. Symlinks, because macOS kills copies of
 # its signed system binaries.
@@ -107,6 +113,129 @@ test_second_run_is_quiet() {
     assert_eq "no new commit" 1 "$(commit_count "$first_repo")"
     assert_eq "no note=" "" "$(notes)"
     assert_eq "stderr is empty" "" "$ERR"
+}
+
+# The issue: when ~/.local/share/toolsmith disappeared, path silently made a
+# fresh empty repo, and the note looked exactly like a first run. The marker
+# now turns that into a refusal that says what was lost.
+test_lost_repo_is_not_silently_recreated() {
+    new_env
+    tr_run path
+    local repo marker
+    repo=$(default_repo)
+    marker=$(marker_of "$T_HOME/.local/share")
+    assert_eq "a marker records the repo" yes \
+        "$( [ -n "$marker" ] && echo yes || echo no )"
+    assert_eq "marker is beside the toolsmith directory" \
+        "$(t_canonical "$T_HOME")/.local/share" "${marker%/*}"
+
+    rm -rf "$T_HOME/.local/share/toolsmith"
+    tr_run path
+    assert_rc "path refuses to recreate a lost repo" 2
+    assert_contains "stderr says the repo existed before" "existed before" "$ERR"
+    assert_contains "stderr names the repo" "$repo" "$ERR"
+    assert_contains "stderr names the marker" "$marker" "$ERR"
+    assert_contains "stderr says how to start over" "delete $marker" "$ERR"
+    assert_eq "no empty repo created" no "$( [ -e "$repo" ] && echo yes || echo no )"
+    assert_eq "toolsmith directory not recreated" no \
+        "$( [ -e "$T_HOME/.local/share/toolsmith" ] && echo yes || echo no )"
+
+    tr_run catalog
+    assert_rc "catalog refuses too" 2
+    assert_eq "catalog created no repo" no "$( [ -e "$repo" ] && echo yes || echo no )"
+}
+
+# Removing the marker is the documented way to say "yes, really start over".
+test_lost_repo_can_be_reset_by_removing_the_marker() {
+    new_env
+    tr_run path
+    local repo marker
+    repo=$(default_repo)
+    marker=$(marker_of "$T_HOME/.local/share")
+    rm -rf "$T_HOME/.local/share/toolsmith"
+    rm -f "$marker"
+    tr_run path
+    assert_rc "path starts over once the marker is gone" 0
+    assert_contains "note says the repo was created" \
+        "note=created tools repo at $repo" "$OUT"
+    assert_eq "the new repo has one commit" 1 "$(commit_count "$repo")"
+}
+
+# A repo created by an older toolsmith has no marker. path adopts it quietly
+# and records it, so a later deletion is caught.
+test_marker_backfilled_on_upgrade() {
+    new_env
+    tr_run path
+    local repo marker
+    repo=$(default_repo)
+    marker=$(marker_of "$T_HOME/.local/share")
+    rm -f "$marker"
+    tr_run path
+    assert_rc "path adopts a repo without a marker" 0
+    assert_eq "no note for the adoption" "" "$(notes)"
+    assert_eq "marker recorded" yes "$( [ -e "$marker" ] && echo yes || echo no )"
+
+    rm -rf "$T_HOME/.local/share/toolsmith"
+    tr_run path
+    assert_rc "a later loss is caught" 2
+    assert_contains "stderr says the repo existed before" "existed before" "$ERR"
+}
+
+# A trailing slash on the configured path must not make the marker land one
+# level higher, inside the directory whose deletion it is meant to survive.
+test_trailing_slash_keeps_marker_outside() {
+    new_env
+    local repo marker
+    repo="$(t_canonical "$T_HOME")/scenario tools/repo"
+    T_EXTRA_ENV=("TOOLSMITH_TEST_REPO=$T_HOME/scenario tools/repo/")
+    tr_run path
+    assert_rc "path with a trailing slash exits 0" 0
+    assert_eq "repo= drops the trailing slash" "$repo" "$(kv repo)"
+    marker=$(marker_of "$T_HOME")
+    assert_eq "marker is outside the repo's parent directory" \
+        "$(t_canonical "$T_HOME")" "${marker%/*}"
+
+    rm -rf "$T_HOME/scenario tools"
+    tr_run path
+    assert_rc "a later loss is caught with a trailing-slash path" 2
+    assert_contains "stderr says the repo existed before" "existed before" "$ERR"
+}
+
+# If the marker cannot be written, the error must name the marker's
+# directory. A bad parameter expansion once printed the full marker path
+# instead.
+test_marker_write_error_names_the_directory() {
+    new_env
+    local ro
+    ro=$(mktemp -d /tmp/toolsmith-ro.XXXXXX) ||
+        { t_fail "could not make a scratch dir under /tmp"; return; }
+    ro=$(t_canonical "$ro")
+    mkdir -p "$ro/sub"
+    chmod 500 "$ro"
+    T_EXTRA_ENV=("TOOLSMITH_TEST_REPO=$ro/sub/repo")
+    tr_run path
+    assert_rc "path exits 2 when the marker cannot be written" 2
+    assert_contains "stderr names the marker's directory" \
+        "Check that $ro is writable" "$ERR"
+    assert_eq "stderr does not name the marker file as the directory" "" \
+        "$(printf '%s\n' "$ERR" | grep -F "Check that $ro/.toolsmith-repo-")"
+    chmod 700 "$ro"
+    rm -rf "$ro"
+}
+
+# If the work tree survives but its git history is gone, initialising would
+# quietly replace it with an empty history. Refuse that too.
+test_lost_history_is_not_reinitialised() {
+    new_env
+    tr_run path
+    local repo
+    repo=$(default_repo)
+    rm -rf "$repo/.git"
+    tr_run path
+    assert_rc "path refuses to reinitialise a repo whose history is gone" 2
+    assert_contains "stderr says the git history is missing" "git history is missing" "$ERR"
+    assert_eq "no new .git" no "$( [ -e "$repo/.git" ] && echo yes || echo no )"
+    assert_eq "the existing files are kept" yes "$( [ -e "$repo/README.md" ] && echo yes || echo no )"
 }
 
 test_locate_creates_nothing() {
@@ -223,6 +352,8 @@ test_usage() {
     assert_rc "--help exits 0" 0
     assert_contains "--help lists path" "toolsmith-repo path" "$OUT"
     assert_contains "--help lists locate" "toolsmith-repo locate" "$OUT"
+    assert_contains "--help says a lost repo is refused" \
+        "refuses with exit 2 instead of creating an empty one" "$OUT"
 
     tr_run
     assert_rc "no subcommand is a usage error" 1

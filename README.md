@@ -117,6 +117,21 @@ ln -s ~/git/tools ~/.local/share/toolsmith/tools
 The target doesn't need to exist yet. If it isn't a git repo, the
 toolsmith initialises it on first use. It never replaces the symlink.
 
+The repo has no remote, so it is only as safe as your disk. To back it up,
+add one and push:
+
+```
+git -C ~/.local/share/toolsmith/tools remote add origin <url>
+git -C ~/.local/share/toolsmith/tools push -u origin HEAD
+```
+
+After the first successful run, toolsmith leaves a small marker at
+`~/.local/share/.toolsmith-repo-<hash>.initialised` recording that the repo
+existed. If the repo later disappears (a wiped directory, an installer bug),
+the toolsmith refuses to create an empty replacement and says where the
+marker is. Restore the repo from your backup or remote, or delete the marker
+to say you really do want to start over.
+
 `TOOLSMITH_TEST_REPO` overrides the location, but it is for tests only:
 the pressure scenarios use it to keep away from your real tools repo.
 

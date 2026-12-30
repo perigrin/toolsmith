@@ -78,6 +78,51 @@ test_override_through_install_and_move() {
     assert_eq "default location untouched" no "$(no_default_dir)"
 }
 
+# The marker follows TOOLSMITH_TEST_REPO, so a scenario's override is
+# protected from its own deletion and the real location is never touched.
+test_override_marker_is_isolated() {
+    new_override_env
+    tr_run path
+    local marker
+    marker=$(find "$T_HOME" -maxdepth 1 -name '.toolsmith-repo-*.initialised' | head -n 1)
+    assert_eq "marker is beside the override's parent" "$T_HOME" "${marker%/*}"
+    assert_eq "default location untouched" no "$(no_default_dir)"
+    rm -rf "$T_HOME/scenario tools"
+    tr_run path
+    assert_rc "path refuses to recreate the lost override" 2
+    assert_contains "stderr names the override" "$OVERRIDE_CANON" "$ERR"
+    assert_eq "default location still untouched" no "$(no_default_dir)"
+}
+
+# A repo directly under /tmp is the shallowest override. The marker used to
+# land at /, which is unwritable, and record_repo's error named a blank
+# directory. It now goes beside the repo in /tmp.
+test_shallow_override_marker() {
+    new_env
+    local shallow shallow_root marker
+    shallow=$(mktemp -d /tmp/toolsmith-shallow.XXXXXX) ||
+        { t_fail "could not make a scratch dir under /tmp"; return; }
+    shallow=$(t_canonical "$shallow")
+    shallow_root=${shallow%/*}
+    rmdir "$shallow"
+    T_EXTRA_ENV=("TOOLSMITH_TEST_REPO=$shallow")
+    tr_run path
+    assert_rc "path with a repo directly under /tmp exits 0" 0
+    assert_eq "repo= is the shallow override" "$shallow" "$(kv repo)"
+    marker=$(grep -l -F "repo=$shallow" "$shallow_root"/.toolsmith-repo-*.initialised 2>/dev/null | head -n 1)
+    assert_eq "marker is beside the repo, not at /" "$shallow_root" "${marker%/*}"
+    assert_contains "first run created the repo there" "note=created tools repo at $shallow" "$OUT"
+    assert_eq "the error message never names a blank directory" "" \
+        "$(printf '%s\n' "$ERR" | grep -F 'Check that  is')"
+
+    rm -rf "$shallow"
+    tr_run path
+    assert_rc "loss of the shallow repo is refused" 2
+    assert_contains "stderr names the marker" "delete $marker" "$ERR"
+    rm -rf "$shallow"
+    [ -z "$marker" ] || rm -f "$marker"
+}
+
 test_help_says_test_only() {
     new_env
     tr_run --help
