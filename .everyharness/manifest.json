@@ -1,42 +1,42 @@
 {
   "schema": 1,
-  "tool": "everyharness@1.0.1",
+  "tool": "everyharness@1.1.1",
   "files": {
     ".agents/plugins/marketplace.json": {
       "sha256": "27c89263883d457968a57de290e1f7441aecdecec6447923a3ce62e9757536bc"
     },
     ".claude-plugin/marketplace.json": {
-      "sha256": "fb40450652680be6bd7bd846864a61c89e8f4c5df3dd0f4d48a2f6aacf3ff1f7"
+      "sha256": "76691023c709ce50873098de6a8d94e3d589bc6b787fd9ad9789c160a615925a"
     },
     ".claude-plugin/plugin.json": {
-      "sha256": "cfd3bbed1633f5479b915b43650e1681388266b6bd3036b2d648997456e8c233"
+      "sha256": "429899ee0a3423578e01fff2a3dbcb0b6f83d299ce49d7bc623fe2f2e6231007"
     },
     ".codex-plugin/plugin.json": {
-      "sha256": "b410b0fe8cadbf4885d2873f39173e5cfa656d7e03511e078b8d6de86c8c2af4"
+      "sha256": "934b751de6ae24103bca68d3257c4b0db3ce39d87053617f5144a6f5ccf3f312"
     },
     ".cursor-plugin/plugin.json": {
-      "sha256": "562fe3a021f18a41b1ea32bb0290c1649c5618cc4654cd587dc7f06598dece45"
+      "sha256": "59fbdc44114bcb858338963be289fb3619ced57f15faaaa52fa0bc607d07a2c8"
     },
     ".devin-plugin/plugin.json": {
-      "sha256": "cfd3bbed1633f5479b915b43650e1681388266b6bd3036b2d648997456e8c233"
+      "sha256": "429899ee0a3423578e01fff2a3dbcb0b6f83d299ce49d7bc623fe2f2e6231007"
     },
     ".hermes-plugin/__init__.py": {
       "sha256": "98723b4bdb9ceefe881b46f0dd400c4975a64c5f69d04c003f4d6aa3a0af25ad"
     },
     ".hermes-plugin/plugin.yaml": {
-      "sha256": "42cee7b1a356c0439e7610b250500ed439a44bde26c01f363ee7fdf163c2c051"
+      "sha256": "292d0f573a819e317a3f96caf71a0c7fabac4a4562e8caded239360447d865fd"
     },
     ".kimi-plugin/plugin.json": {
-      "sha256": "76cc5096880872620d1fcacbc4689c17e5f1b4e800981d34cd68b7df44f2e815"
+      "sha256": "453f9f7c04f4da2dc84d107b22202c6af6194fa4dbb48a621e6b91830b10c7a9"
     },
     ".muse-plugin/plugin.json": {
-      "sha256": "02f775d386d5ff39b26d332c8b625aea8577fd13c9d6558678f4ea3ddbbbfe6a"
+      "sha256": "1598f4978a57d10dcc87a214b7005a419f048da42569acfaefb3e234ec72c6d3"
     },
     ".opencode/agent/toolsmith.md": {
       "sha256": "7e4590fb7459bc6c12a4cff2a6df3d5666837631663f8fb5ef0da8a886f63a8d"
     },
     ".opencode/plugins/toolsmith.js": {
-      "sha256": "ff92c84dedade884b9c52a589e2a7718158d2fcd81a2674906982cb821924ba2"
+      "sha256": "964c09c12565197bfd48f8dfa61c47cb7384b76742c740eb8a26bdc5053b966e"
     },
     ".pi/extensions/toolsmith.ts": {
       "sha256": "3a05a5467e7bacacca4510d72f5fab0109dc5c1e0fc9571a32ced16c416b4ffb"
@@ -84,7 +84,7 @@
       "sha256": "767613c9fbf91a74d23968de6cfb3415e331d4eb0c29391d3cc73d75557a37e3"
     },
     "gemini-extension.json": {
-      "sha256": "60d4d1d03db8492a9d113ea1f39ac48cad0150cb5f8a6c515ae0d065b86aa628"
+      "sha256": "d4747fdd3d570764dce608676735be40d012eb924530d63f10b3e2671c4c9bdb"
     },
     "hooks/everyharness/bootstrap.md": {
       "sha256": "bebbebf1c1c826fd00295eee5544383f81beebbbc9c9ee4ad505b0e131e808e3"
@@ -101,10 +101,10 @@
       "executable": true
     },
     "package.json": {
-      "sha256": "7b1cca60fccfb063dbe5007de784e63f6afd1dc9608a96119ab68da59b58dd7e"
+      "sha256": "8a19613d0a639c203ab398ff7ce57d5258388424cae5ab27b6228d2f165e383a"
     },
     "plugin.json": {
-      "sha256": "93c613b5adfed7965ada1f1a0dca820fa7c299f7d047e33ba07097747452b335"
+      "sha256": "f9b46d960127a4933724a4fc81a85a33340a7af08ec08f8b990f598fa7b44cc1"
     }
   }
 }
