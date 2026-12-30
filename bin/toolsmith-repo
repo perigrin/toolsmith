@@ -1107,6 +1107,7 @@ cmd_sync() {
             sync_fail "could not clone $TOOLSMITH_REMOTE"
         fi
         REPO=$(cd -P -- "$target" && pwd -P)
+        record_repo "$(repo_marker)" "$REPO"
         print_paths "$REPO"
         write_all_catalogs
         printf 'note=cloned %s into %s\n' "$TOOLSMITH_REMOTE" "$REPO"

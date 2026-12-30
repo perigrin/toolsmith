@@ -82,6 +82,24 @@ test_sync_clones_missing_repo() {
     assert_contains "catalog lists hello at its local path" "- $REPO/bin/hello -- Says hello" "$(cat "$REPO/CATALOG.md")"
 }
 
+# A repo that sync cloned is recorded like one that path created, so its loss
+# is refused too. Sync can still bring it back from the remote.
+test_lost_clone_is_refused_and_sync_restores_it() {
+    sync_env
+    tr_run sync
+    synced_repo
+    mv "$REPO" "$T_HOME/lost"
+    tr_run path
+    assert_rc "path refuses to replace a lost clone" 2
+    assert_contains "stderr says the repo existed before" "existed before" "$ERR"
+    assert_eq "no empty repo created" no "$(exists "$REPO")"
+    tr_run sync
+    assert_rc "sync restores the lost clone" 0
+    assert_eq "the tool is back" yes "$(exists "$REPO/bin/hello")"
+    tr_run path
+    assert_rc "path works again" 0
+}
+
 test_sync_pulls_new_tool() {
     sync_env
     tr_run sync
